@@ -46,10 +46,13 @@ button{border:0;border-radius:13px;padding:11px 15px;background:var(--accent);co
 <section class="card">
  <h2>匯入 Pattern</h2>
  <label for="patternName">專案名稱</label><input id="patternName" placeholder="例如 Cozy Sweater">
- <label for="patternText">貼上編織說明（一行一個 Row）</label>
+ <label for="patternImage">上傳 Pattern 圖片（OCR 文字辨識）</label>
+ <input id="patternImage" type="file" accept="image/*" capture="environment">
+ <p class="notice" id="ocrStatus">選擇清晰的 Pattern 照片，辨識後文字會放到下面。OCR 需要網路載入辨識程式。</p>
+ <label for="patternText">貼上或檢查編織說明（一行一個 Row）</label>
  <textarea id="patternText" placeholder="Row 1: Knit all stitches&#10;Row 2: Purl all stitches&#10;Row 3: K2, P2 repeat&#10;Row 4: Knit all stitches"></textarea>
  <div class="row" style="margin-top:10px"><button id="importPattern" class="grow">整理成行清單</button><button id="clearPattern" class="secondary">清空</button></div>
- <p class="notice">目前以「每個非空白行視為一行」整理文字。複雜的重複括號、圖表或 PDF 內容請先檢查拆分結果；針目數不會在未確認的情況下自動推算。</p>
+ <p class="notice">圖片辨識結果可能有錯，請先校對。半自動針數估算支援部分常見寫法；複雜重複、花樣和圖表仍需手動核對。</p>
 </section>
 <section class="card">
  <div class="row between"><h2>Row Checklist</h2><span class="pill" id="rowCountLabel">0 rows</span></div>
@@ -107,6 +110,39 @@ document.getElementById('importPattern').onclick=()=>{let raw=document.getElemen
 document.getElementById('clearPattern').onclick=()=>{document.getElementById('patternText').value='';document.getElementById('patternName').value=''};
 document.getElementById('exportData').onclick=()=>{let blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='knitflow-backup.json';a.click();URL.revokeObjectURL(a.href)};
 document.getElementById('importData').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let x=JSON.parse(await f.text());if(!x.projects?.length)throw Error();state=x;state.active=Math.min(state.active||0,state.projects.length-1);save();alert('備份已還原。')}catch(err){alert('檔案格式不正確。')}e.target.value=''};
+
+function estimateStitches(text, previous){
+ const s=text.toLowerCase();
+ const co=s.match(/(?:cast on|co)\s*(\d+)/i);
+ if(co) return +co[1];
+ if(previous===null || previous===undefined) return null;
+ const count=(re)=>{let total=0,m;while((m=re.exec(s))!==null) total += +(m[1]||1);return total};
+ const inc=count(/(?:kfb|m1(?:l|r)?|make\s*1)(?:\s*(?:x|times)?\s*(\d+))?/gi);
+ const dec=count(/(?:k2tog|ssk|p2tog)(?:\s*(?:x|times)?\s*(\d+))?/gi);
+ return Math.max(0,previous+inc-dec);
+}
+document.getElementById('importPattern').onclick=()=>{
+ const raw=document.getElementById('patternText').value;
+ const lines=raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ if(!lines.length){alert('請先貼上或辨識 Pattern。');return}
+ const p=project(), name=document.getElementById('patternName').value.trim();
+ if(name)p.name=name;
+ let prev=null;
+ p.rows=lines.map((text,i)=>{const est=estimateStitches(text,prev);if(est!==null){p.targets[String(i)]=est;prev=est;}return{text,done:false}});
+ p.current=0;p.stitches={};save();
+ document.getElementById('rowList').scrollIntoView({behavior:'smooth'});
+};
+document.getElementById('patternImage').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const status=document.getElementById('ocrStatus');status.textContent='正在辨識圖片…請保持網路連線。';
+ try{
+  if(!window.Tesseract) await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject();document.head.appendChild(s)});
+  const result=await Tesseract.recognize(file,'eng');
+  const box=document.getElementById('patternText');box.value+=(box.value.trim()?'\n':'')+result.data.text.trim();
+  status.textContent='辨識完成！請檢查 K、P、數字和括號，再整理成行清單。';
+ }catch(err){status.textContent='辨識未成功。請檢查網路，或用 iPhone「原況文字」複製圖片文字。'}
+});
+
 if('serviceWorker'in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
 </script>

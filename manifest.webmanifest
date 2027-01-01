@@ -1,0 +1,9 @@
+{
+  "name": "KnitFlow Row Tracker",
+  "short_name": "KnitFlow",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5efe7",
+  "theme_color": "#f5efe7",
+  "description": "A simple local knitting row and stitch tracker"
+}
